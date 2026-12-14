@@ -8,7 +8,8 @@
     "start": "next start",
     "seed": "node scripts/seed.mjs",
     "db:schema": "node scripts/aplicar-schema.mjs",
-    "schema:sync": "node scripts/sync-schema.mjs"
+    "schema:sync": "node scripts/sync-schema.mjs",
+    "teste:logins": "node scripts/criar-logins-teste.mjs"
   },
   "dependencies": {
     "next": "^16.5.1",
