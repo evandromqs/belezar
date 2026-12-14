@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { exec, todos, um, transacao } from "@/lib/db";
+import { exec, inserir, todos, um, transacao } from "@/lib/db";
 import {
   confereSenha, encerrarSessao, exigirUsuario, hashSenha, iniciarSessao, salaoDoDono, usuarioAtual,
 } from "@/lib/auth";
@@ -23,9 +23,9 @@ export async function entrarNaListaEspera(_: Estado, f: FormData): Promise<Estad
   const cidade = limpar(f.get("cidade"), 60);
   if (!nome || !salao || !cidade) return { erro: "Preencha nome, salão e cidade." };
   if (!emailValido(email)) return { erro: "Informe um e-mail válido." };
-  const ja = um("SELECT id FROM lista_espera WHERE email = ?", email);
+  const ja = await um("SELECT id FROM lista_espera WHERE email = ?", email);
   if (ja) return { ok: "Você já está na lista! Avisaremos por e-mail assim que abrir uma vaga." };
-  exec("INSERT INTO lista_espera (nome, email, whatsapp, salao, cidade) VALUES (?,?,?,?,?)", nome, email, whatsapp, salao, cidade);
+  await exec("INSERT INTO lista_espera (nome, email, whatsapp, salao, cidade) VALUES (?,?,?,?,?)", nome, email, whatsapp, salao, cidade);
   return { ok: `Pronto, ${nome.split(" ")[0]}! Você entrou na lista de espera do Plano Fundador.` };
 }
 
@@ -44,10 +44,10 @@ export async function cadastrar(_: Estado, f: FormData): Promise<Estado> {
   if (nome.length < 2) return { erro: "Informe seu nome." };
   if (!emailValido(email)) return { erro: "Informe um e-mail válido." };
   if (senha.length < 6) return { erro: "A senha precisa ter pelo menos 6 caracteres." };
-  if (um("SELECT id FROM usuarios WHERE email = ?", email)) return { erro: "Este e-mail já está cadastrado. Tente entrar." };
-  const r = exec("INSERT INTO usuarios (nome, email, senha_hash, papel, telefone) VALUES (?,?,?,?,?)",
+  if (await um("SELECT id FROM usuarios WHERE email = ?", email)) return { erro: "Este e-mail já está cadastrado. Tente entrar." };
+  const novoId = await inserir("INSERT INTO usuarios (nome, email, senha_hash, papel, telefone) VALUES (?,?,?,?,?)",
     nome, email, hashSenha(senha), papel, telefone || null);
-  await iniciarSessao(Number(r.lastInsertRowid));
+  await iniciarSessao(novoId);
   redirect(papel === "dono" ? "/painel" : destinoSeguro(proximo, "/saloes"));
 }
 
@@ -55,7 +55,7 @@ export async function entrar(_: Estado, f: FormData): Promise<Estado> {
   const email = limpar(f.get("email"), 120).toLowerCase();
   const senha = String(f.get("senha") ?? "");
   const proximo = limpar(f.get("proximo"), 200);
-  const u = um("SELECT id, senha_hash, papel FROM usuarios WHERE email = ?", email);
+  const u = await um("SELECT id, senha_hash, papel FROM usuarios WHERE email = ?", email);
   if (!u || !confereSenha(senha, u.senha_hash)) return { erro: "E-mail ou senha incorretos." };
   await iniciarSessao(u.id);
   redirect(u.papel === "dono" ? "/painel" : destinoSeguro(proximo, "/meus-agendamentos"));
@@ -68,7 +68,7 @@ export async function sair() {
 
 /* ---------- Cliente: horários e agendamento ---------- */
 export async function buscarHorarios(salaoId: number, servicoId: number, profId: number, data: string) {
-  return horariosLivres(Number(salaoId), Number(servicoId), Number(profId), String(data));
+  return await horariosLivres(Number(salaoId), Number(servicoId), Number(profId), String(data));
 }
 
 export async function agendar(p: {
@@ -77,7 +77,7 @@ export async function agendar(p: {
   const u = await usuarioAtual();
   if (!u) return { erro: "Entre na sua conta para confirmar o agendamento." };
   if (u.papel !== "cliente") return { erro: "Contas de salão não fazem agendamentos. Use uma conta de cliente." };
-  const r = criarAgendamento({
+  const r = await criarAgendamento({
     clienteId: u.id, salaoId: Number(p.salaoId), servicoId: Number(p.servicoId),
     profId: Number(p.profId), data: String(p.data), inicio: Number(p.inicio),
   });
@@ -89,10 +89,10 @@ export async function agendar(p: {
 export async function cancelarAgendamento(f: FormData) {
   const u = await exigirUsuario();
   const id = Number(f.get("id"));
-  const ag = um("SELECT a.*, s.dono_id FROM agendamentos a JOIN saloes s ON s.id = a.salao_id WHERE a.id = ?", id);
+  const ag = await um("SELECT a.*, s.dono_id FROM agendamentos a JOIN saloes s ON s.id = a.salao_id WHERE a.id = ?", id);
   if (!ag || ag.status !== "confirmado") return;
   if (ag.cliente_id !== u.id && ag.dono_id !== u.id) return;
-  exec("UPDATE agendamentos SET status = 'cancelado' WHERE id = ?", id);
+  await exec("UPDATE agendamentos SET status = 'cancelado' WHERE id = ?", id);
   revalidatePath("/meus-agendamentos");
   revalidatePath("/painel");
 }
@@ -123,14 +123,15 @@ export async function criarSalao(_: Estado, f: FormData): Promise<Estado> {
   const s = lerSalao(f);
   const erro = validarSalao(s);
   if (erro) return { erro };
-  transacao(() => {
+  await transacao(async (tx) => {
+    await tx.exec("SELECT pg_advisory_xact_lock(727275)"); // serializa a contagem de fundadores
     const base = slugify(`${s.nome}-${s.cidade}`);
     let slug = base, n = 2;
-    while (um("SELECT 1 AS x FROM saloes WHERE slug = ?", slug)) slug = `${base}-${n++}`;
-    const fundadores = um("SELECT COUNT(*) AS n FROM saloes WHERE fundador = 1")!.n as number;
+    while (await tx.um("SELECT 1 AS x FROM saloes WHERE slug = ?", slug)) slug = `${base}-${n++}`;
+    const fundadores = (await tx.um("SELECT COUNT(*) AS n FROM saloes WHERE fundador = 1"))!.n as number;
     const fundador = fundadores < LIMITE_FUNDADORES ? 1 : 0;
     const teste = fundador ? somarDias(hoje(), 30) : null;
-    exec(`INSERT INTO saloes (dono_id, nome, slug, cidade, endereco, telefone, descricao, abre, fecha, dias, fundador, teste_ate)
+    await tx.exec(`INSERT INTO saloes (dono_id, nome, slug, cidade, endereco, telefone, descricao, abre, fecha, dias, fundador, teste_ate)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       u.id, s.nome, slug, s.cidade, s.endereco, s.telefone, s.descricao, s.abre, s.fecha, s.dias.join(","), fundador, teste);
   });
@@ -144,7 +145,7 @@ export async function atualizarSalao(_: Estado, f: FormData): Promise<Estado> {
   const s = lerSalao(f);
   const erro = validarSalao(s);
   if (erro) return { erro };
-  exec(`UPDATE saloes SET nome=?, cidade=?, endereco=?, telefone=?, descricao=?, abre=?, fecha=?, dias=? WHERE id=?`,
+  await exec(`UPDATE saloes SET nome=?, cidade=?, endereco=?, telefone=?, descricao=?, abre=?, fecha=?, dias=? WHERE id=?`,
     s.nome, s.cidade, s.endereco, s.telefone, s.descricao, s.abre, s.fecha, s.dias.join(","), salao.id);
   revalidatePath("/", "layout");
   return { ok: "Dados do salão atualizados." };
@@ -166,17 +167,17 @@ export async function criarServico(_: Estado, f: FormData): Promise<Estado> {
   if (!nome) return { erro: "Informe o nome do serviço." };
   if (preco === null) return { erro: "Informe um preço válido, por exemplo 45,00." };
   if (!Number.isInteger(duracao) || duracao < 15 || duracao > 480) return { erro: "Duração deve ficar entre 15 e 480 minutos." };
-  const r = exec("INSERT INTO servicos (salao_id, nome, duracao, preco) VALUES (?,?,?,?)", salao.id, nome, duracao, preco);
+  const sid = await inserir("INSERT INTO servicos (salao_id, nome, duracao, preco) VALUES (?,?,?,?)", salao.id, nome, duracao, preco);
   // Novos serviços já ficam disponíveis para todos os profissionais ativos (o dono ajusta depois).
-  exec(`INSERT INTO profissional_servicos (profissional_id, servico_id)
-        SELECT id, ? FROM profissionais WHERE salao_id = ? AND ativo = 1`, Number(r.lastInsertRowid), salao.id);
+  await exec(`INSERT INTO profissional_servicos (profissional_id, servico_id)
+        SELECT id, ?::int FROM profissionais WHERE salao_id = ? AND ativo = 1`, sid, salao.id);
   revalidatePath("/painel/servicos");
   return { ok: `Serviço "${nome}" cadastrado.` };
 }
 
 export async function alternarServico(f: FormData) {
   const salao = await salaoOuSai();
-  exec("UPDATE servicos SET ativo = 1 - ativo WHERE id = ? AND salao_id = ?", Number(f.get("id")), salao.id);
+  await exec("UPDATE servicos SET ativo = 1 - ativo WHERE id = ? AND salao_id = ?", Number(f.get("id")), salao.id);
   revalidatePath("/painel/servicos");
 }
 
@@ -186,9 +187,9 @@ export async function criarProfissional(_: Estado, f: FormData): Promise<Estado>
   const nome = limpar(f.get("nome"), 80);
   const esp = limpar(f.get("especialidade"), 80);
   if (!nome) return { erro: "Informe o nome do profissional." };
-  const r = exec("INSERT INTO profissionais (salao_id, nome, especialidade) VALUES (?,?,?)", salao.id, nome, esp);
-  exec(`INSERT INTO profissional_servicos (profissional_id, servico_id)
-        SELECT ?, id FROM servicos WHERE salao_id = ? AND ativo = 1`, Number(r.lastInsertRowid), salao.id);
+  const pid = await inserir("INSERT INTO profissionais (salao_id, nome, especialidade) VALUES (?,?,?)", salao.id, nome, esp);
+  await exec(`INSERT INTO profissional_servicos (profissional_id, servico_id)
+        SELECT ?::int, id FROM servicos WHERE salao_id = ? AND ativo = 1`, pid, salao.id);
   revalidatePath("/painel/profissionais");
   return { ok: `${nome} adicionado(a) à equipe.` };
 }
@@ -196,12 +197,12 @@ export async function criarProfissional(_: Estado, f: FormData): Promise<Estado>
 export async function salvarServicosDoProfissional(_: Estado, f: FormData): Promise<Estado> {
   const salao = await salaoOuSai();
   const id = Number(f.get("id"));
-  if (!um("SELECT 1 AS x FROM profissionais WHERE id = ? AND salao_id = ?", id, salao.id)) return { erro: "Profissional não encontrado." };
-  const validos = todos("SELECT id FROM servicos WHERE salao_id = ?", salao.id).map((s) => String(s.id));
+  if (!await um("SELECT 1 AS x FROM profissionais WHERE id = ? AND salao_id = ?", id, salao.id)) return { erro: "Profissional não encontrado." };
+  const validos = (await todos("SELECT id FROM servicos WHERE salao_id = ?", salao.id)).map((s) => String(s.id));
   const escolhidos = f.getAll("servicos").map(String).filter((s) => validos.includes(s));
-  transacao(() => {
-    exec("DELETE FROM profissional_servicos WHERE profissional_id = ?", id);
-    for (const s of escolhidos) exec("INSERT INTO profissional_servicos VALUES (?,?)", id, Number(s));
+  await transacao(async (tx) => {
+    await tx.exec("DELETE FROM profissional_servicos WHERE profissional_id = ?", id);
+    for (const s of escolhidos) await tx.exec("INSERT INTO profissional_servicos VALUES (?,?)", id, Number(s));
   });
   revalidatePath("/painel/profissionais");
   return { ok: "Serviços atualizados." };
@@ -209,7 +210,7 @@ export async function salvarServicosDoProfissional(_: Estado, f: FormData): Prom
 
 export async function alternarProfissional(f: FormData) {
   const salao = await salaoOuSai();
-  exec("UPDATE profissionais SET ativo = 1 - ativo WHERE id = ? AND salao_id = ?", Number(f.get("id")), salao.id);
+  await exec("UPDATE profissionais SET ativo = 1 - ativo WHERE id = ? AND salao_id = ?", Number(f.get("id")), salao.id);
   revalidatePath("/painel/profissionais");
 }
 

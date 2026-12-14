@@ -10,18 +10,18 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const s = um("SELECT nome, cidade FROM saloes WHERE slug = ?", slug);
+  const s = await um("SELECT nome, cidade FROM saloes WHERE slug = ?", slug);
   return { title: s ? `${s.nome} — ${s.cidade}` : "Salão" };
 }
 
 export default async function Salao({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const salao = um("SELECT * FROM saloes WHERE slug = ?", slug);
+  const salao = await um("SELECT * FROM saloes WHERE slug = ?", slug);
   if (!salao) notFound();
   const u = await usuarioAtual();
-  const servicos = todos("SELECT id, nome, duracao, preco FROM servicos WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
-  const profissionais = todos("SELECT id, nome, especialidade FROM profissionais WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
-  const vinculos = todos(
+  const servicos = await todos("SELECT id, nome, duracao, preco FROM servicos WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
+  const profissionais = await todos("SELECT id, nome, especialidade FROM profissionais WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
+  const vinculos = await todos(
     `SELECT ps.profissional_id AS p, ps.servico_id AS s FROM profissional_servicos ps
      JOIN profissionais pr ON pr.id = ps.profissional_id WHERE pr.salao_id = ?`, salao.id);
   const abertos = diasAbertos(salao.dias);

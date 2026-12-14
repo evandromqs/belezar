@@ -9,17 +9,17 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
   const salao = (await salaoDoDono(u.id))!;
   const { data: d } = await searchParams;
   const data = d && dataValida(d) ? d : hoje();
-  const ags = todos(
+  const ags = await todos(
     `SELECT a.*, s.nome AS servico, p.nome AS profissional, c.nome AS cliente, c.telefone AS tel, c.email
      FROM agendamentos a
      JOIN servicos s ON s.id = a.servico_id
      JOIN profissionais p ON p.id = a.profissional_id
      JOIN usuarios c ON c.id = a.cliente_id
      WHERE a.salao_id = ? AND a.data = ? ORDER BY a.inicio`, salao.id, data);
-  const profs = todos("SELECT id, nome FROM profissionais WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
+  const profs = await todos("SELECT id, nome FROM profissionais WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
   const ativos = ags.filter((a) => a.status === "confirmado");
   const total = ativos.reduce((t, a) => t + a.preco, 0);
-  const proximos = todos(
+  const proximos = await todos(
     `SELECT data, COUNT(*) AS n FROM agendamentos WHERE salao_id = ? AND status = 'confirmado' AND data > ? AND data <= ? GROUP BY data ORDER BY data`,
     salao.id, data, somarDias(data, 7));
 

@@ -1,119 +1,94 @@
-import { DatabaseSync } from "node:sqlite";
-import path from "node:path";
-import fs from "node:fs";
+import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
+import { SCHEMA_SQL } from "./schema";
 
-const caminho = process.env.DATABASE_PATH || path.join(process.cwd(), "data", "belezar.db");
+// bigint (COUNT) -> number; DATE -> "YYYY-MM-DD" (sem fuso)
+types.setTypeParser(20, (v) => Number(v));
+types.setTypeParser(1082, (v) => v);
 
-const g = globalThis as unknown as { __belezarDb?: DatabaseSync };
-
-function abrir() {
-  fs.mkdirSync(path.dirname(caminho), { recursive: true });
-  const d = new DatabaseSync(caminho);
-  d.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-
-    CREATE TABLE IF NOT EXISTS usuarios (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      nome TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
-      senha_hash TEXT NOT NULL,
-      papel TEXT NOT NULL CHECK (papel IN ('cliente','dono')),
-      telefone TEXT,
-      criado_em TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS saloes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      dono_id INTEGER NOT NULL UNIQUE REFERENCES usuarios(id),
-      nome TEXT NOT NULL,
-      slug TEXT NOT NULL UNIQUE,
-      cidade TEXT NOT NULL,
-      endereco TEXT,
-      telefone TEXT,
-      descricao TEXT,
-      abre INTEGER NOT NULL DEFAULT 540,
-      fecha INTEGER NOT NULL DEFAULT 1140,
-      dias TEXT NOT NULL DEFAULT '1,2,3,4,5,6',
-      fundador INTEGER NOT NULL DEFAULT 0,
-      teste_ate TEXT,
-      criado_em TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS servicos (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      salao_id INTEGER NOT NULL REFERENCES saloes(id) ON DELETE CASCADE,
-      nome TEXT NOT NULL,
-      duracao INTEGER NOT NULL CHECK (duracao > 0),
-      preco INTEGER NOT NULL CHECK (preco >= 0),
-      ativo INTEGER NOT NULL DEFAULT 1
-    );
-
-    CREATE TABLE IF NOT EXISTS profissionais (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      salao_id INTEGER NOT NULL REFERENCES saloes(id) ON DELETE CASCADE,
-      nome TEXT NOT NULL,
-      especialidade TEXT,
-      ativo INTEGER NOT NULL DEFAULT 1
-    );
-
-    CREATE TABLE IF NOT EXISTS profissional_servicos (
-      profissional_id INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
-      servico_id INTEGER NOT NULL REFERENCES servicos(id) ON DELETE CASCADE,
-      PRIMARY KEY (profissional_id, servico_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS agendamentos (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      salao_id INTEGER NOT NULL REFERENCES saloes(id),
-      servico_id INTEGER NOT NULL REFERENCES servicos(id),
-      profissional_id INTEGER NOT NULL REFERENCES profissionais(id),
-      cliente_id INTEGER NOT NULL REFERENCES usuarios(id),
-      data TEXT NOT NULL,
-      inicio INTEGER NOT NULL,
-      fim INTEGER NOT NULL,
-      preco INTEGER NOT NULL,
-      status TEXT NOT NULL DEFAULT 'confirmado' CHECK (status IN ('confirmado','cancelado')),
-      criado_em TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_ag_prof_data ON agendamentos(profissional_id, data);
-    CREATE INDEX IF NOT EXISTS idx_ag_cliente ON agendamentos(cliente_id);
-    CREATE INDEX IF NOT EXISTS idx_ag_salao_data ON agendamentos(salao_id, data);
-
-    CREATE TABLE IF NOT EXISTS lista_espera (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      nome TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
-      whatsapp TEXT,
-      salao TEXT NOT NULL,
-      cidade TEXT NOT NULL,
-      criado_em TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-  `);
-  return d;
-}
-
-export const db: DatabaseSync = (g.__belezarDb ??= abrir());
-
-// Helpers tipados de forma simples.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Linha = Record<string, any>;
-export const todos = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).all(...p).map((r) => ({ ...r })) as Linha[];
-export const um = (sql: string, ...p: (string | number | null)[]) => {
-  const r = db.prepare(sql).get(...p);
-  return r ? ({ ...r } as Linha) : undefined; // node:sqlite devolve objetos sem protótipo
-};
-export const exec = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).run(...p);
+type Param = string | number | null;
 
-export function transacao<T>(fn: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+const g = globalThis as unknown as { __belezarPool?: Pool; __belezarSchema?: Promise<void> };
+
+function pool(): Pool {
+  if (!g.__belezarPool) {
+    const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    if (!url) throw new Error("DATABASE_URL não definida (integração Neon na Vercel ou .env.local).");
+    g.__belezarPool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000 });
+  }
+  return g.__belezarPool;
+}
+
+/** Aplica schema.sql (idempotente) uma vez por instância; o advisory lock evita corrida entre cold starts. */
+function garantirSchema(): Promise<void> {
+  if (!g.__belezarSchema) {
+    g.__belezarSchema = (async () => {
+      const c = await pool().connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT pg_advisory_xact_lock(727274)");
+        await c.query(SCHEMA_SQL);
+        await c.query("COMMIT");
+      } catch (e) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw e;
+      } finally {
+        c.release();
+      }
+    })().catch((e) => {
+      g.__belezarSchema = undefined;
+      throw e;
+    });
+  }
+  return g.__belezarSchema;
+}
+
+// Troca "?" por $1, $2... para manter o SQL legível.
+const numerar = (sql: string) => {
+  let i = 0;
+  return sql.replace(/\?/g, () => `$${++i}`);
+};
+
+type Consulta = {
+  query: (t: string, v?: Param[]) => Promise<{ rows: QueryResultRow[]; rowCount: number | null }>;
+};
+
+function ligar(q: () => Promise<Consulta>) {
+  const rodar = async (sql: string, p: Param[]) => (await q()).query(numerar(sql), p);
+  return {
+    todos: async (sql: string, ...p: Param[]) => (await rodar(sql, p)).rows as Linha[],
+    um: async (sql: string, ...p: Param[]) => (await rodar(sql, p)).rows[0] as Linha | undefined,
+    exec: async (sql: string, ...p: Param[]) => {
+      await rodar(sql, p);
+    },
+    /** INSERT que devolve o id criado. */
+    inserir: async (sql: string, ...p: Param[]) => (await rodar(sql + " RETURNING id", p)).rows[0].id as number,
+  };
+}
+
+export type Banco = ReturnType<typeof ligar>;
+
+const padrao = ligar(async () => {
+  await garantirSchema();
+  return pool();
+});
+export const { todos, um, exec, inserir } = padrao;
+
+export async function transacao<T>(fn: (tx: Banco) => Promise<T>): Promise<T> {
+  await garantirSchema();
+  const c: PoolClient = await pool().connect();
   try {
-    const r = fn();
-    db.exec("COMMIT");
+    await c.query("BEGIN");
+    const r = await fn(ligar(async () => c));
+    await c.query("COMMIT");
     return r;
   } catch (e) {
-    db.exec("ROLLBACK");
+    await c.query("ROLLBACK").catch(() => {});
     throw e;
+  } finally {
+    c.release();
   }
 }
+
+export const violouExclusao = (e: unknown) => (e as { code?: string })?.code === "23P01";

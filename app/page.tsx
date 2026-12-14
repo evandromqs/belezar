@@ -5,10 +5,10 @@ import { um } from "@/lib/db";
 export const dynamic = "force-dynamic";
 const VAGAS = 10;
 
-export default function Home() {
-  const ocupadas = Math.min(VAGAS, (um("SELECT COUNT(*) AS n FROM saloes WHERE fundador = 1")!.n as number));
+export default async function Home() {
+  const ocupadas = Math.min(VAGAS, ((await um("SELECT COUNT(*) AS n FROM saloes WHERE fundador = 1"))!.n as number));
   const restantes = VAGAS - ocupadas;
-  const espera = um("SELECT COUNT(*) AS n FROM lista_espera")!.n as number;
+  const espera = (await um("SELECT COUNT(*) AS n FROM lista_espera"))!.n as number;
   return (
     <>
       <section className="hero">

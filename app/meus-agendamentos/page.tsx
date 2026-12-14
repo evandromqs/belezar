@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function Meus({ searchParams }: { searchParams: Promise<{ novo?: string }> }) {
   const u = await exigirUsuario("cliente", "/meus-agendamentos");
   const { novo } = await searchParams;
-  const todosAg = todos(
+  const todosAg = await todos(
     `SELECT a.*, s.nome AS servico, p.nome AS profissional, sa.nome AS salao, sa.slug, sa.endereco, sa.cidade
      FROM agendamentos a
      JOIN servicos s ON s.id = a.servico_id

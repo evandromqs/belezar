@@ -9,12 +9,12 @@ export default async function Saloes({ searchParams }: { searchParams: Promise<{
   const { q = "" } = await searchParams;
   const termo = `%${q.trim()}%`;
   // Só aparecem salões prontos para receber agendamentos (com serviço e profissional ativos).
-  const saloes = todos(
+  const saloes = await todos(
     `SELECT s.*,
        (SELECT MIN(preco) FROM servicos WHERE salao_id = s.id AND ativo = 1) AS a_partir,
        (SELECT COUNT(*) FROM servicos WHERE salao_id = s.id AND ativo = 1) AS n_servicos
      FROM saloes s
-     WHERE (s.nome LIKE ? OR s.cidade LIKE ?)
+     WHERE (s.nome ILIKE ? OR s.cidade ILIKE ?)
        AND EXISTS (SELECT 1 FROM servicos WHERE salao_id = s.id AND ativo = 1)
        AND EXISTS (SELECT 1 FROM profissionais WHERE salao_id = s.id AND ativo = 1)
      ORDER BY s.fundador DESC, s.nome`, termo, termo);

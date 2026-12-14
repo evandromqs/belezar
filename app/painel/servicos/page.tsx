@@ -7,7 +7,7 @@ import { alternarServico, criarServico } from "../../actions";
 export default async function Servicos() {
   const u = await exigirUsuario("dono", "/painel");
   const salao = (await salaoDoDono(u.id))!;
-  const servicos = todos("SELECT * FROM servicos WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
+  const servicos = await todos("SELECT * FROM servicos WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
   return (
     <div className="grade2" style={{ alignItems: "start" }}>
       <div className="cartao">

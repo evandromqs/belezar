@@ -6,9 +6,9 @@ import { alternarProfissional, criarProfissional, salvarServicosDoProfissional }
 export default async function Profissionais() {
   const u = await exigirUsuario("dono", "/painel");
   const salao = (await salaoDoDono(u.id))!;
-  const profs = todos("SELECT * FROM profissionais WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
-  const servicos = todos("SELECT id, nome FROM servicos WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
-  const vinc = todos(`SELECT ps.* FROM profissional_servicos ps JOIN profissionais p ON p.id = ps.profissional_id WHERE p.salao_id = ?`, salao.id);
+  const profs = await todos("SELECT * FROM profissionais WHERE salao_id = ? ORDER BY ativo DESC, nome", salao.id);
+  const servicos = await todos("SELECT id, nome FROM servicos WHERE salao_id = ? AND ativo = 1 ORDER BY nome", salao.id);
+  const vinc = await todos(`SELECT ps.* FROM profissional_servicos ps JOIN profissionais p ON p.id = ps.profissional_id WHERE p.salao_id = ?`, salao.id);
   return (
     <div className="grade2" style={{ alignItems: "start" }}>
       <div className="cartao">
