@@ -13,13 +13,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const u = await usuarioAtual();
   return (
     <html lang="pt-BR">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet" />
+      </head>
       <body>
         <header className="topo">
           <div className="container">
             <Link href="/" className="logo">Belez<span>ar</span></Link>
             <nav className="nav" aria-label="Principal">
               <Link href="/saloes">Salões</Link>
-              {!u && <Link href="/#plano">Para salões</Link>}
+              {!u && <Link href="/#plano" className="so-desktop">Para salões</Link>}
               {u?.papel === "cliente" && <Link href="/meus-agendamentos">Meus horários</Link>}
               {u?.papel === "dono" && <Link href="/painel">Painel</Link>}
               {u ? (
