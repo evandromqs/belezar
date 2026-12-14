@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { usuarioAtual } from "@/lib/auth";
@@ -8,6 +8,8 @@ export const metadata: Metadata = {
   title: { default: "Belezar — Agendamento online para salões de beleza", template: "%s · Belezar" },
   description: "Agenda online para salões de beleza. Seus clientes escolhem serviço, profissional e horário livre; você enche a agenda sem trocar mensagens. Plano Fundador: 30 dias grátis.",
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#8f1d52" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const u = await usuarioAtual();

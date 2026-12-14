@@ -121,3 +121,5 @@ summary{cursor:pointer;font-weight:600} details[open] summary{margin-bottom:8px}
 }
 
 @media (max-width:560px){.so-desktop{display:none}.topo .container{height:58px}.nav a,.nav button.link{padding:8px 9px;font-size:.9rem}}
+
+@media (max-width:760px){body{padding-bottom:0}.btn{min-height:44px}input,select,textarea{min-height:46px}.abas a{padding:12px 14px}}

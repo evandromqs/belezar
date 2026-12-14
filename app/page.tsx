@@ -1,6 +1,7 @@
 import Link from "next/link";
 import ListaEspera from "@/components/ListaEspera";
 import { um } from "@/lib/db";
+import CtaFixo from "@/components/CtaFixo";
 import "./home.css";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export default async function Home() {
 
   return (
     <div className="home">
+      <CtaFixo vagas={restantes} />
       {/* HERO */}
       <section className="h-hero">
         <div className="container h-hero-grade">
