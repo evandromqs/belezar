@@ -17,10 +17,16 @@ p{margin:0 0 1em} a{color:var(--ameixa)}
 
 /* cabeçalho */
 .topo{position:sticky;top:0;z-index:20;background:rgba(246,243,248,.9);backdrop-filter:blur(8px);border-bottom:1px solid var(--linha)}
-.topo .container{display:flex;align-items:center;justify-content:space-between;height:64px;gap:12px}
+.topo .container{display:flex;align-items:center;justify-content:space-between;height:64px;gap:10px;flex-wrap:nowrap}
 .logo{font-family:var(--display);font-size:1.5rem;font-weight:800;color:var(--ameixa);text-decoration:none;letter-spacing:-.02em}
-.logo span{color:var(--rosa)}
-.nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.logo{display:inline-flex;align-items:center;flex:0 0 auto}
+.logo-marca{display:inline-flex;align-items:center;gap:9px}
+.logo-marca svg{display:block;flex:0 0 auto}
+.logo-nome{line-height:1}
+.logo-nome span{color:var(--rosa)}
+.nav{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;justify-content:flex-end;min-width:0}
+.nav form{margin:0;display:flex}
+.nav a,.nav button.link,.nav a.btn{white-space:nowrap}
 .nav a,.nav button.link{padding:8px 12px;border-radius:999px;text-decoration:none;color:var(--tinta);font-size:.95rem;background:none;border:0;cursor:pointer;font-family:inherit}
 .nav a.btn{background:var(--ameixa);color:#fff;padding:8px 16px}.nav a.btn:hover{background:var(--ameixa-esc)}
 .nav a:not(.btn):hover,.nav button.link:hover{background:var(--rosa-claro)}
@@ -120,6 +126,18 @@ summary{cursor:pointer;font-weight:600} details[open] summary{margin-bottom:8px}
   .hero-antigo{padding:44px 0}
 }
 
-@media (max-width:560px){.so-desktop{display:none}.topo .container{height:58px}.nav a,.nav button.link{padding:8px 9px;font-size:.9rem}}
+
 
 @media (max-width:760px){body{padding-bottom:0}.btn{min-height:44px}input,select,textarea{min-height:46px}.abas a{padding:12px 14px}}
+
+/* cabeçalho no celular: sempre uma linha só */
+@media (max-width:560px){
+  .so-desktop{display:none!important}
+  .topo .container{height:60px;padding-left:14px;padding-right:14px}
+  .logo-marca{gap:7px} .logo-marca svg{width:30px;height:30px}
+  .logo{font-size:1.3rem}
+  .nav{gap:2px}
+  .nav a,.nav button.link{padding:8px 9px;font-size:.9rem;min-height:40px;display:inline-flex;align-items:center}
+  .nav a.btn{padding:8px 13px;min-height:40px;font-size:.9rem}
+}
+@media (max-width:420px){ .nav-saloes{display:none!important} }

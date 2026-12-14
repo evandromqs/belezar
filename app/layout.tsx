@@ -3,6 +3,7 @@ import Link from "next/link";
 import "./globals.css";
 import { usuarioAtual } from "@/lib/auth";
 import { sair } from "./actions";
+import Logo from "@/components/Logo";
 
 export const metadata: Metadata = {
   title: { default: "Belezar — Agendamento online para salões de beleza", template: "%s · Belezar" },
@@ -23,9 +24,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <header className="topo">
           <div className="container">
-            <Link href="/" className="logo">Belez<span>ar</span></Link>
+            <Link href="/" className="logo" aria-label="Belezar, página inicial"><Logo /></Link>
             <nav className="nav" aria-label="Principal">
-              <Link href="/saloes">Salões</Link>
+              <Link href="/saloes" className="nav-saloes">Salões</Link>
               {!u && <Link href="/#plano" className="so-desktop">Para salões</Link>}
               {u?.papel === "cliente" && <Link href="/meus-agendamentos">Meus horários</Link>}
               {u?.papel === "dono" && <Link href="/painel">Painel</Link>}
@@ -34,7 +35,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               ) : (
                 <>
                   <Link href="/entrar">Entrar</Link>
-                  <Link href="/cadastro" className="btn peq" style={{ color: "#fff" }}>Criar conta</Link>
+                  <Link href="/cadastro" className="btn peq">Criar conta</Link>
                 </>
               )}
             </nav>
